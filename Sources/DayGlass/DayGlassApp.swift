@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             Task { @MainActor in TodoStore.shared.tick() }
         }
         store.tick()
+        if !Setup.isDone { SetupWindow.shared.show() }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -17,18 +17,58 @@ enum NoteSync {
         let time: Date?
     }
 
-    private static let script = """
-    on run argv
+    /// Finds the note in all folders but the trash: a deleted note with the same name would win otherwise.
+    private static let findNote = """
+    on findNote(wanted)
         tell application "Notes"
-            set found to (notes whose name is (item 1 of argv))
-            if (count of found) is 0 then error "Notiz „" & (item 1 of argv) & "“ nicht gefunden"
-            return plaintext of (item 1 of found)
+            repeat with f in folders
+                if (name of f) is not in {"Recently Deleted", "Zuletzt gelöscht"} then
+                    set found to (notes of f whose name is wanted)
+                    if (count of found) > 0 then return item 1 of found
+                end if
+            end repeat
+        end tell
+        return missing value
+    end findNote
+
+    """
+
+    private static let script = findNote + """
+    on run argv
+        set n to findNote(item 1 of argv)
+        if n is missing value then return (ASCII character 31) & "missing"
+        tell application "Notes" to return plaintext of n
+    end run
+    """
+
+    /// Creates the note (in iCloud if there is such an account) unless it exists, and opens it.
+    private static let createScript = findNote + """
+    on run argv
+        set n to findNote(item 1 of argv)
+        tell application "Notes"
+            if n is missing value then
+                set b to "<h1>" & (item 1 of argv) & "</h1>"
+                if exists account "iCloud" then
+                    set n to make new note at (default folder of account "iCloud") with properties {body:b}
+                else
+                    set n to make new note with properties {body:b}
+                end if
+            end if
+            show n
+            activate
         end tell
     end run
     """
 
+    static func createNote() async throws {
+        _ = try await Shell.run("/usr/bin/osascript", ["-e", createScript, noteName], timeout: 120)
+    }
+
     static func readLines(today: Date) async throws -> [Line] {
         let text = try await Shell.run("/usr/bin/osascript", ["-e", script, noteName], timeout: 60)
+        if text.hasPrefix("\u{1F}missing") {
+            throw ImportError(message: "„\(noteName)“ fehlt – unter ⋯ › Einrichtung anlegen")
+        }
         var rows = text.components(separatedBy: .newlines)
         // The first line of a note is its title.
         if let first = rows.first, first.trimmingCharacters(in: .whitespaces).lowercased() == noteName.lowercased() {

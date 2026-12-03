@@ -19,6 +19,10 @@ struct CalendarImporter {
         return Array(Set(store.calendars(for: .event).map(\.title))).sorted()
     }
 
+    static func requestAccess() async -> Bool {
+        (try? await store.requestFullAccessToEvents()) ?? false
+    }
+
     func todaysEvents(excluding excluded: Set<String>) async throws -> [TodoItem] {
         let store = Self.store
         let granted = try await store.requestFullAccessToEvents()
@@ -413,7 +417,7 @@ enum Shell {
                     let name = URL(fileURLWithPath: path).lastPathComponent
                     let detail: String
                     if stderr.contains("-1743") || stderr.contains("Not authorized") {
-                        detail = "Kein Zugriff auf Mail (Systemeinstellungen › Datenschutz › Automation)"
+                        detail = "Kein Zugriff (Systemeinstellungen › Datenschutz & Sicherheit › Automation)"
                     } else if stderr.contains("Not logged in") {
                         detail = "Claude nicht eingeloggt: einmal „claude“ im Terminal starten und /login"
                     } else {

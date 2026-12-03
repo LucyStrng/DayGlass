@@ -61,6 +61,7 @@ final class TodoStore {
             UserDefaults.standard.stringArray(forKey: "excludedCalendars") ?? []
         )
         #if !DEMO
+        Setup.prepare(hasData: FileManager.default.fileExists(atPath: fileURL.path))
         load()
         #endif
         prune()
@@ -814,6 +815,9 @@ final class TodoStore {
     /// Mirrors the lines of the note into the list. Returns an error text, or nil on success.
     @discardableResult
     func syncNotes() async -> String? {
+        #if !DEMO
+        guard Setup.isOn(.notes) else { return nil }
+        #endif
         guard !syncingNotes else { return nil }
         syncingNotes = true
         defer { syncingNotes = false }
@@ -859,7 +863,7 @@ final class TodoStore {
         var problems: [String] = []
         var added = 0
 
-        do {
+        if Setup.isOn(.calendar) { do {
             let events = try await CalendarImporter().todaysEvents(excluding: excludedCalendars)
                 .filter { hiddenEvents[$0.calendarKey ?? ""] == nil }
             // Drop today's appointments that are no longer in the calendar (deleted, moved, hidden).
@@ -868,7 +872,7 @@ final class TodoStore {
             added += merge(events)
         } catch {
             problems.append(error.localizedDescription)
-        }
+        } }
 
         if let problem = await syncNotes() { problems.append("Notizen: \(problem)") }
         if WhatsApp.enabled {
@@ -910,7 +914,7 @@ final class TodoStore {
     /// Reads new mail and lets Claude turn personal mails into tasks.
     /// Mass mails and machine senders never reach Claude.
     func syncMail() async -> MailResult {
-        guard !syncingMail else { return .added(0) }
+        guard Setup.isOn(.mail), !syncingMail else { return .added(0) }
         syncingMail = true
         defer { syncingMail = false }
         let started = Date()

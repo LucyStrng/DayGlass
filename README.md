@@ -34,8 +34,9 @@ cd DayGlass
 ./build.sh
 ```
 
-That builds the app, puts it in `/Applications` and starts it. macOS then asks for access to
-Calendar, Mail and Notes. The interface is in German.
+That builds the app, puts it in `/Applications` and starts it. A setup window walks you through
+the rest: calendar, the iPhone note (it creates it for you), mail, Claude Code and WhatsApp. Every
+step is optional, and no calendar, note, mail or chat is read before you switch it on. The interface is in German.
 
 Just curious? `./demo.sh` runs it with made-up tasks, without permissions.
 
@@ -43,10 +44,10 @@ Just curious? `./demo.sh` runs it with made-up tasks, without permissions.
 
 | For | Do this |
 |---|---|
-| Notes | Create an Apple note called `TODO Integration`. Each line becomes a task |
+| Notes | The note is called `TODO Integration`; sign in to iCloud to use it from your iPhone |
+| Mail | Your account has to be set up in Apple Mail, webmail alone is not enough |
 | Mail and WhatsApp tasks, drafts, attachments | Install [Claude Code](https://claude.com/claude-code) and sign in. Without it, only flagged mails are added |
 | WhatsApp | `brew install go`, run `./scripts/install-whatsapp.sh`, then ⋯ › WhatsApp › *Mit dem Handy koppeln* |
-| Start at login | ⋯ › *Beim Login starten* |
 
 ## Privacy
 

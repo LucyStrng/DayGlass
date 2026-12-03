@@ -125,6 +125,7 @@ struct TodoPanelView: View {
             .help(store.showDesktopWidget ? "Vom Schreibtisch entfernen" : "Auf dem Schreibtisch anzeigen")
 
             Menu {
+                Button("Einrichtung …") { SetupWindow.shared.show() }
                 Toggle("Beim Login starten", isOn: Binding(
                     get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }
                 ))

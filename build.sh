@@ -19,6 +19,8 @@ mkdir -p "$APP/Contents/MacOS"
 swiftc -O -swift-version 5 -sdk "$SDK" -target arm64-apple-macos26.0 -parse-as-library \
     Sources/DayGlass/*.swift -o "$APP/Contents/MacOS/DayGlass"
 cp Resources/Info.plist "$APP/Contents/"
+mkdir -p "$APP/Contents/Resources"
+cp scripts/install-whatsapp.sh "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 
 pkill -x DayGlass 2>/dev/null || true
