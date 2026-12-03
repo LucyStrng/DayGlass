@@ -356,7 +356,12 @@ enum DraftWriter {
 enum Shell {
     static func findExecutable(_ name: String) -> String? {
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let candidates = ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+        var candidates = ["\(home)/.local/bin", "\(home)/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin",
+                          "\(home)/.npm-global/bin", "\(home)/.bun/bin", "\(home)/.volta/bin"]
+        // Installed through npm with nvm: newest Node version first.
+        let nvm = "\(home)/.nvm/versions/node"
+        let versions = (try? FileManager.default.contentsOfDirectory(atPath: nvm)) ?? []
+        candidates += versions.sorted { $0.compare($1, options: .numeric) == .orderedDescending }.map { "\(nvm)/\($0)/bin" }
         return candidates.map { "\($0)/\(name)" }.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
@@ -368,7 +373,9 @@ enum Shell {
                 process.arguments = args
                 var env = ProcessInfo.processInfo.environment
                 let home = FileManager.default.homeDirectoryForCurrentUser.path
-                env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+                // The tool's own folder first: an npm-installed claude needs the node next to it.
+                let own = (path as NSString).deletingLastPathComponent
+                env["PATH"] = "\(own):\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
                 process.environment = env
                 process.currentDirectoryURL = FileManager.default.temporaryDirectory
 

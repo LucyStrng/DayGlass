@@ -128,6 +128,12 @@ final class WhatsAppBridge {
     /// Restarts the bridge in pairing mode and opens the window that shows its QR code as an image
     /// (the phone could not read the text QR code in Terminal).
     func startPairing() {
+        guard FileManager.default.isExecutableFile(atPath: WhatsApp.binaryPath) else {
+            status = .missing
+            TodoStore.shared.showInfo("Erst scripts/install-whatsapp.sh ausführen (siehe README)", failed: true)
+            return
+        }
+        try? FileManager.default.createDirectory(atPath: "\(WhatsApp.bridgeDir)/store", withIntermediateDirectories: true)
         stop()
         Self.killOtherBridges()
         status = .off

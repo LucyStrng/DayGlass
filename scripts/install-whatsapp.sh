@@ -22,8 +22,8 @@ cd whatsapp-bridge
 go get "go.mau.fi/whatsmeow@${WHATSMEOW_VERSION:-$WHATSMEOW}"
 go mod tidy
 # Same reason as in build.sh: the newest SDK can be ahead of the linker.
-SDK=$(ls -d /Library/Developer/CommandLineTools/SDKs/MacOSX26.*.sdk 2>/dev/null | sort -V | tail -1 || true)
-[[ -n "$SDK" ]] && export SDKROOT="$SDK"
+sdks=(/Library/Developer/CommandLineTools/SDKs/MacOSX26.*.sdk(Nn))
+(( $#sdks )) && export SDKROOT="${sdks[-1]}"
 mkdir -p "$DEST/bin" "$DEST/whatsapp/store"
 go build -o "$DEST/bin/whatsapp-bridge" .
 echo "Installed. Pair your phone in DayGlass: ⋯ › WhatsApp › Mit dem Handy koppeln"
