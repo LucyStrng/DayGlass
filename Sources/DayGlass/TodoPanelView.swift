@@ -239,6 +239,9 @@ private struct TodoRow: View {
                         .strikethrough(item.done, color: .secondary)
                         .foregroundStyle(item.done ? .secondary : .primary)
                         .lineLimit(2)
+                        // Takes the height it needs, so a long title wraps instead of widening the row
+                        // (which pushed the hover buttons out of the window).
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("\(Image(systemName: item.source.symbol))  \(subtitleLine)")
                     .font(.system(size: 11))
@@ -246,7 +249,8 @@ private struct TodoRow: View {
                     .lineLimit(1)
             }
             .font(.system(size: 13.5, weight: .medium))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(-1)
 
             if !item.done && (hovering || item.isPinned) && !editing {
                 Button { withAnimation(.snappy) { store.togglePin(item.id) } } label: {
