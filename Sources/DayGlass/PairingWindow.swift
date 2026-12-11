@@ -18,6 +18,7 @@ final class PairingWindow: NSObject, NSWindowDelegate {
             )
             w.title = "WhatsApp koppeln"
             w.titlebarAppearsTransparent = true
+            w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.level = .floating
             w.delegate = self
