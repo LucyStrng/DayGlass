@@ -50,6 +50,7 @@ final class SetupWindow {
             w.title = "DayGlass einrichten"
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
+            w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
             w.center()
             window = w

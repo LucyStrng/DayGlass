@@ -18,6 +18,10 @@ cd "$WORK/src"
 git fetch --quiet --depth 1 https://github.com/verygoodplugins/whatsapp-mcp.git "$COMMIT"
 git checkout --quiet FETCH_HEAD
 cd whatsapp-bridge
+perl -0pi -e 's/(func startRESTServer\([^)]*\) \{\n)/$1\treturn \/\/ disabled by DayGlass\n/' main.go
+perl -0pi -e 's/(func sendWebhookPayload\([^)]*\) \{\n)/$1\treturn \/\/ disabled by DayGlass\n/' webhook.go
+(( $(grep -c 'disabled by DayGlass' main.go webhook.go | awk -F: '{s+=$2} END {print s}') == 2 )) \
+    || { echo "Could not switch off the bridge's API and webhook; not installing."; exit 1; }
 # WhatsApp rejects outdated clients, so use a newer whatsmeow than the bridge pins.
 go get "go.mau.fi/whatsmeow@${WHATSMEOW_VERSION:-$WHATSMEOW}"
 go mod tidy

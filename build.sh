@@ -13,7 +13,8 @@ SDK=${sdks[-1]:-$(xcrun --show-sdk-path)}
 SDK_VERSION=$(xcrun --sdk "$SDK" --show-sdk-version 2>/dev/null || echo 0)
 (( ${SDK_VERSION%%.*} >= 26 )) || { echo "Your Command Line Tools are too old (SDK $SDK_VERSION). Update them in System Settings › Software Update."; exit 1; }
 
-APP=build/DayGlass.app
+BUILD_DIR="${TMPDIR:-/tmp}/DayGlass-build"
+APP="$BUILD_DIR/DayGlass.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 swiftc -O -swift-version 5 -sdk "$SDK" -target arm64-apple-macos26.0 -parse-as-library \
@@ -21,10 +22,11 @@ swiftc -O -swift-version 5 -sdk "$SDK" -target arm64-apple-macos26.0 -parse-as-l
 cp Resources/Info.plist "$APP/Contents/"
 mkdir -p "$APP/Contents/Resources"
 cp scripts/install-whatsapp.sh "$APP/Contents/Resources/"
+xattr -cr "$APP"
 codesign --force --sign - "$APP"
 
 pkill -x DayGlass 2>/dev/null || true
 rm -rf /Applications/DayGlass.app
-cp -R "$APP" /Applications/
+ditto --norsrc "$APP" /Applications/DayGlass.app
 open /Applications/DayGlass.app
 echo "DayGlass installed to /Applications and started."
