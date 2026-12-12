@@ -12,6 +12,7 @@ struct ImportError: LocalizedError {
 @MainActor
 struct CalendarImporter {
     private static let store = EKEventStore()
+    static var sharedStore: EKEventStore { store }
 
     /// Names of all event calendars, for the hide/show menu. Empty until access is granted.
     static func calendarNames() -> [String] {

@@ -13,11 +13,17 @@ enum Palette {
 struct TodoPanelView: View {
     @Bindable var store: TodoStore
     var style: PanelStyle
+    @AppStorage("panelMode") private var mode = PanelMode.day
 
     var body: some View {
         VStack(spacing: 14) {
             header
-            list
+            ModePicker(mode: $mode)
+            switch mode {
+            case .day: list
+            case .week: WeekView(store: store)
+            case .month: MonthView(store: store)
+            }
             AddTaskField(store: store)
             footer
         }
@@ -604,7 +610,7 @@ private struct DeleteButton: View {
 
 /// Shown when a task is clicked: title, when and where it comes from, the full note with
 /// clickable links, and the actions (open mail / WhatsApp / link, Claude, reply draft).
-private struct TaskDetail: View {
+struct TaskDetail: View {
     let item: TodoItem
     let store: TodoStore
     let close: () -> Void
