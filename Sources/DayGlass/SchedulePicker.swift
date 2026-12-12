@@ -10,6 +10,8 @@ struct Schedule: Equatable {
     var withEnd = false
     var end = Calendar.current.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
     var rule: RepeatRule?
+    /// For daily tasks: count towards the shared streak.
+    var streak = true
 
     /// The chosen day at the chosen start / end time.
     var startDate: Date? { withTime ? Self.combine(date, start) : nil }
@@ -35,7 +37,7 @@ struct Schedule: Equatable {
             text += ", \(s.formatted(.dateTime.hour().minute()))"
             if let e = endDate { text += "–\(e.formatted(.dateTime.hour().minute()))" }
         }
-        if let rule { text += " · ↻ \(rule.hint(start: date))" }
+        if let rule { text += " · ↻ \(rule.hint(start: date))" + (TodoStore.canStreak(rule) && streak ? " 🔥" : "") }
         return text
     }
 }
@@ -59,6 +61,17 @@ struct SchedulePicker: View {
             if showsRepeat {
                 Divider().opacity(0.5)
                 RepeatChips(rule: $schedule.rule)
+                if TodoStore.canStreak(schedule.rule) {
+                    HStack {
+                        Label("Als Streak zählen 🔥", systemImage: "flame")
+                            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                        Spacer()
+                        Toggle("", isOn: $schedule.streak.animation(.snappy))
+                            .toggleStyle(.switch).controlSize(.mini).labelsHidden()
+                    }
+                    .help("Jeder Tag, an dem du die Aufgabe abhakst, zählt zum gemeinsamen Streak")
+                    .transition(.opacity)
+                }
             }
 
             HStack {

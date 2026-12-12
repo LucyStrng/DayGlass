@@ -22,6 +22,8 @@
     <true/>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>DayGlass puts today's appointments on your to-do list every morning.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>DayGlass mirrors today's list into a "DayGlass" list in Reminders, so you see and check it off on your iPhone.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>DayGlass reads your recent emails in Mail and your "TODO Integration" note in Notes to find things you need to do.</string>
 </dict>

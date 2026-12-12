@@ -92,6 +92,12 @@ struct TodoItem: Identifiable, Codable, Equatable {
     var linkSource: String?
     /// True for an appointment that repeats in the calendar.
     var repeats: Bool?
+    /// Streak this copy of a repeating task reached when it was checked off (undone when unchecked).
+    var streakCount: Int?
+    /// The matching reminder in the "DayGlass" list in Reminders (shown on the iPhone).
+    var reminderID: String?
+    /// Older versions counted points instead; read once and moved into `streakCount`.
+    var awardedPoints: Int?
 
     /// "cal:<event id>" of an appointment, the same on every day it repeats.
     var calendarKey: String? {
@@ -169,6 +175,11 @@ struct RecurringTask: Codable, Identifiable {
     var attachment: String?
     var attachments: [String]?
     var attachmentsChecked: Bool?
+    /// Counts towards the shared streak (daily tasks only). Unset means yes.
+    var streakOn: Bool?
+    /// Days in a row (days the rule matches) the task was done, and the last such day.
+    var streak: Int?
+    var lastDoneDay: Date?
 }
 
 extension TodoItem {

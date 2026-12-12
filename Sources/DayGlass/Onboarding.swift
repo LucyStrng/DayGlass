@@ -45,7 +45,7 @@ final class SetupWindow {
 
     func show() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 650),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 730),
                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "DayGlass einrichten"
             w.titlebarAppearsTransparent = true
@@ -74,6 +74,7 @@ struct SetupView: View {
     @State private var mail = Step.open
     @State private var claude = Step.open
     @State private var whatsApp = Step.open
+    @State private var phone = Step.open
     @State private var launch = false
     @State private var copied = false
 
@@ -95,6 +96,10 @@ struct SetupView: View {
                     row("note.text", "Notiz fürs iPhone",
                         "Eine Notiz namens „\(NoteSync.noteName)“: Jede Zeile wird zum To-do. Über iCloud ist sie auch auf deinem iPhone.", notes) {
                         button("Notiz anlegen", notes) { createNote() }
+                    }
+                    row("iphone", "Liste aufs iPhone",
+                        "Deine Liste erscheint in der Erinnerungen-App als Liste „DayGlass“ (auch als Widget). Abhaken geht in beide Richtungen.", phone) {
+                        button("Erlauben", phone) { allowPhone() }
                     }
                     row("sparkles", "Claude Code",
                         "Findet Aufgaben in Mails und Chats. Schlägt auch passende PDFs (Dateinamen) und Links zu deinen To-dos vor.", claude) {
@@ -148,7 +153,7 @@ struct SetupView: View {
         }
         .padding(24)
         .padding(.top, 14)
-        .frame(width: 560, height: 650)
+        .frame(width: 560, height: 730)
         .ignoresSafeArea()
         .onAppear(perform: loadState)
     }
@@ -202,6 +207,7 @@ struct SetupView: View {
         if Setup.isOn(.calendar) { calendar = .done }
         if Setup.isOn(.notes) { notes = .done }
         if Setup.isOn(.mail) { mail = .done }
+        if PhoneSync.enabled, PhoneSync.allowed { phone = .done }
         if WhatsApp.enabled, WhatsAppBridge.shared.status == .connected { whatsApp = .done }
         launch = store.launchAtLogin
         Task { if await Setup.claudeSignedIn() { claude = .done } }
@@ -217,6 +223,14 @@ struct SetupView: View {
             } else {
                 calendar = .problem("Kein Zugriff. Erlaube ihn unter Systemeinstellungen › Datenschutz & Sicherheit › Kalender.")
             }
+        }
+    }
+
+    private func allowPhone() {
+        phone = .working
+        Task {
+            phone = await PhoneSync.enable(store) ? .done
+                : .problem("Kein Zugriff. Erlaube ihn unter Systemeinstellungen › Datenschutz & Sicherheit › Erinnerungen.")
         }
     }
 

@@ -63,6 +63,11 @@ final class TodoStore {
         #if !DEMO
         Setup.prepare(hasData: FileManager.default.fileExists(atPath: fileURL.path))
         load()
+        settleStreaks()
+        if rewards.count == nil {
+            // Start the shared streak with what the habits have built up so far.
+            rewards.count = series.filter(countsForStreak).map(currentStreak).reduce(0, +)
+        }
         #endif
         prune()
         if generateRecurring() { save() }
@@ -196,10 +201,27 @@ final class TodoStore {
         save()
     }
 
+    /// Remembers which reminder in Reminders mirrors the task ("-": deleted there, don't mirror again).
+    func linkReminder(_ id: UUID, _ reminderID: String) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        items[i].reminderID = reminderID
+        save()
+    }
+
+    /// A reminder added on the iPhone to the "DayGlass" list.
+    func addFromPhone(_ title: String, reminderID: String) {
+        var item = TodoItem(title: title, source: .manual, day: today)
+        item.reminderID = reminderID
+        items.append(item)
+        showInfo("Vom iPhone: \(title)")
+        save()
+    }
+
     func toggle(_ id: UUID) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }
         items[i].done.toggle()
         items[i].doneAt = items[i].done ? Date() : nil
+        if items[i].done { award(i) } else { takeBack(i) }
         save()
     }
 
@@ -244,7 +266,7 @@ final class TodoStore {
 
     /// New repeating task from the input field.
     func addRecurring(_ title: String, rule: RepeatRule, start: Date, time: Date?, until end: Date? = nil,
-                      attachments: [String] = []) {
+                      attachments: [String] = [], streak: Bool = true) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         let cal = Calendar.current
@@ -260,7 +282,8 @@ final class TodoStore {
             endHour: end.flatMap { e in time.flatMap { e > $0 ? cal.component(.hour, from: e) : nil } },
             endMinute: end.flatMap { e in time.flatMap { e > $0 ? cal.component(.minute, from: e) : nil } },
             attachments: attachments.isEmpty ? nil : attachments,
-            attachmentsChecked: attachments.isEmpty ? nil : true
+            attachmentsChecked: attachments.isEmpty ? nil : true,
+            streakOn: Self.canStreak(rule) ? streak : nil
         ))
         _ = generateRecurring()
         defer { Task { await findAttachments() } }
@@ -316,6 +339,10 @@ final class TodoStore {
             guard s.rule.matches(today, start: s.start),
                   (s.lastGenerated ?? .distantPast) < today else { continue }
             items.removeAll { $0.seriesID == s.id && !$0.done && $0.day < today }
+            series[k].lastGenerated = today
+            changed = true
+            // A copy the user moved onto today (or later) stands in for today's: no second one.
+            if items.contains(where: { $0.seriesID == s.id && !$0.done && $0.day >= today }) { continue }
             var item = TodoItem(title: s.title, note: s.note, source: .manual,
                                 time: s.hour.flatMap { cal.date(bySettingHour: $0, minute: s.minute ?? 0, second: 0, of: today) },
                                 day: today)
@@ -392,6 +419,55 @@ final class TodoStore {
         knownExternalIDs = knownExternalIDs.filter { !$0.hasPrefix(key + ":") }
         save()
         Task { await runImport() }
+    }
+
+    /// Changes day, time, repetition and streak of any task afterwards (from its details).
+    func setSchedule(_ id: UUID, _ schedule: Schedule) {
+        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+        let cal = Calendar.current
+        let day = max(schedule.date.startOfDay, today)
+        items[i].day = day
+        items[i].time = schedule.startDate.map { Schedule.combine(day, $0) }
+        items[i].endTime = schedule.endDate.map { Schedule.combine(day, $0) }
+        items[i].isAllDay = false
+        if items[i].source == .calendar {
+            // Detach from the calendar import, which would otherwise reset the time.
+            items[i].source = .manual
+            items[i].externalID = nil
+            if items[i].note == nil, let name = items[i].calendarName { items[i].note = "Termin aus \(name)" }
+        }
+        order.removeAll { $0 == id }   // slotted in by time again
+
+        let current = repeatRule(of: items[i])?.rule
+        if schedule.rule != current { setRepeat(id, schedule.rule) }
+        if let sid = items[i].seriesID, let k = series.firstIndex(where: { $0.id == sid }) {
+            let start = schedule.startDate, end = schedule.endDate
+            series[k].hour = start.map { cal.component(.hour, from: $0) }
+            series[k].minute = start.map { cal.component(.minute, from: $0) }
+            series[k].endHour = end.map { cal.component(.hour, from: $0) }
+            series[k].endMinute = end.map { cal.component(.minute, from: $0) }
+            if Self.canStreak(series[k].rule) { setStreak(sid, on: schedule.streak) }
+        }
+        showInfo("Gespeichert")
+        save()
+    }
+
+    /// The task's day, time, repetition and streak as the picker shows them.
+    func schedule(of item: TodoItem) -> Schedule {
+        var s = Schedule()
+        s.date = effectiveDay(item)
+        let cal = Calendar.current
+        if let t = item.time, !item.isAllDay,
+           cal.component(.hour, from: t) != 0 || cal.component(.minute, from: t) != 0 {
+            s.withTime = true
+            s.start = t
+            if let e = item.endTime, e > t { s.withEnd = true; s.end = e } else { s.end = t.addingTimeInterval(3600) }
+        }
+        if let r = repeatRule(of: item) {
+            s.rule = r.rule
+            s.streak = countsForStreak(r) || !Self.canStreak(r.rule)
+        }
+        return s
     }
 
     func moveToTomorrow(_ id: UUID) {
@@ -481,7 +557,7 @@ final class TodoStore {
         return
         #endif
         let now = Date().startOfDay
-        if now != today { today = now; prune() }
+        if now != today { today = now; prune(); settleStreaks() }
         if generateRecurring() { save() }
         importIfNeeded()
         if !isImporting, Date().timeIntervalSince(lastMailCheck ?? .distantPast) >= mailInterval {
@@ -491,6 +567,8 @@ final class TodoStore {
         WhatsAppBridge.shared.ensureRunning()
         Task { _ = await syncWhatsApp() }
         Task { await findAttachments() }
+        Reminders.check(self)
+        Task { await PhoneSync.sync(self) }
     }
 
     // MARK: - Attachments
@@ -993,6 +1071,108 @@ final class TodoStore {
         }
     }
 
+    // MARK: - Points
+
+    var rewards = RewardState() { didSet { save() } }
+
+    /// Last day before `day` on which the series was due.
+    private func previousDue(_ s: RecurringTask, before day: Date) -> Date? {
+        let cal = Calendar.current
+        for back in 1...62 {
+            let d = cal.date(byAdding: .day, value: -back, to: day)!
+            if s.rule.matches(d, start: s.start) { return d }
+        }
+        return nil
+    }
+
+    /// The streak as it stands today: it breaks once a due day went by without the task.
+    func currentStreak(_ s: RecurringTask) -> Int {
+        guard let last = s.lastDoneDay else { return 0 }
+        return last == today || last == previousDue(s, before: today) ? (s.streak ?? 0) : 0
+    }
+
+    func series(_ id: UUID?) -> RecurringTask? { series.first { $0.id == id } }
+    var allSeries: [RecurringTask] { series }
+
+    /// Daily habits count together towards the present (weekly and monthly tasks don't).
+    /// Daily tasks can count towards the shared streak; the user switches that per task.
+    nonisolated static func canStreak(_ rule: RepeatRule?) -> Bool { rule == .daily || rule == .weekdays }
+    func countsForStreak(_ s: RecurringTask) -> Bool { Self.canStreak(s.rule) && s.streakOn != false }
+
+    /// Switches a repeating task's streak on or off; its days are added to or taken from the shared streak.
+    func setStreak(_ seriesID: UUID, on: Bool) {
+        guard let k = series.firstIndex(where: { $0.id == seriesID }), countsForStreak(series[k]) != on else { return }
+        let days = currentStreak(series[k])
+        series[k].streakOn = on
+        rewards.count = max(0, (rewards.count ?? 0) + (on ? days : -days))
+        showInfo(on ? "„\(series[k].title)“ zählt zum Streak" : "„\(series[k].title)“ zählt nicht mehr zum Streak")
+    }
+
+    /// Checking off a daily habit extends its streak and adds one to the shared streak;
+    /// at `goal` the user has earned a present.
+    private func award(_ i: Int) {
+        guard let k = series.firstIndex(where: { $0.id == items[i].seriesID }), items[i].streakCount == nil else { return }
+        var s = series[k]
+        if s.lastDoneDay != today {
+            s.streak = (s.lastDoneDay != nil && s.lastDoneDay == previousDue(s, before: today) ? (s.streak ?? 0) : 0) + 1
+            s.lastDoneDay = today
+            series[k] = s
+        }
+        items[i].streakCount = s.streak ?? 1
+        guard countsForStreak(s) else { return }
+        let goal = rewards.goal
+        rewards.count = (rewards.count ?? 0) + 1
+        if rewards.count! >= goal {
+            rewards.count! -= goal
+            rewards.pending = (rewards.pending ?? []) + [.init(habit: s.title, streak: goal, date: Date())]
+            showInfo("🎁 \(goal) geschafft! Gönn dir: \(rewards.title)")
+            Reminders.post(title: "🎁 Streak \(goal) geschafft!", body: "Du bist drangeblieben – gönn dir: \(rewards.title)")
+        } else {
+            showInfo("🔥 \(rewards.count!) / \(goal)")
+        }
+    }
+
+    private func takeBack(_ i: Int) {
+        guard items[i].streakCount != nil else { return }
+        items[i].streakCount = nil
+        guard let k = series.firstIndex(where: { $0.id == items[i].seriesID }), series[k].lastDoneDay == today,
+              !items.contains(where: { $0.seriesID == series[k].id && $0.done && $0.streakCount != nil }) else { return }
+        let left = (series[k].streak ?? 1) - 1
+        series[k].streak = left
+        series[k].lastDoneDay = left > 0 ? previousDue(series[k], before: today) : nil
+        guard countsForStreak(series[k]) else { return }
+        if (rewards.count ?? 0) == 0, let gift = rewards.pending?.last, Calendar.current.isDateInToday(gift.date) {
+            // This check had just earned the present: it goes again.
+            rewards.pending?.removeLast()
+            rewards.count = rewards.goal - 1
+        } else {
+            rewards.count = max(0, (rewards.count ?? 0) - 1)
+        }
+        showInfo("🔥 \(rewards.count!) / \(rewards.goal)")
+    }
+
+    /// A daily habit left out on a due day loses its streak, and the shared streak loses those days.
+    func settleStreaks() {
+        var lost = 0
+        for k in series.indices where countsForStreak(series[k]) && (series[k].streak ?? 0) > 0 {
+            if currentStreak(series[k]) == 0 {
+                lost += series[k].streak ?? 0
+                series[k].streak = 0
+            }
+        }
+        if lost > 0, rewards.count != nil { rewards.count = max(0, (rewards.count ?? 0) - lost) } else { save() }
+    }
+
+    func redeem() {
+        guard let gift = rewards.pending?.first else { return }
+        rewards.pending?.removeFirst()
+        rewards.redeemed = (rewards.redeemed ?? []) + [gift]
+        showInfo("Viel Spaß mit: \(rewards.title) 🎁")
+    }
+
+    /// Repeating tasks of today that are still open.
+    var openHabits: [TodoItem] { todayItems.filter { !$0.done && $0.seriesID != nil } }
+
     // MARK: - Persistence
 
     private struct StoreFile: Codable {
@@ -1003,6 +1183,7 @@ final class TodoStore {
         var series: [RecurringTask]?
         var deletedSeries: [RecurringTask]?
         var hiddenEvents: [String: String]?
+        var rewards: RewardState?
     }
 
     private func load() {
@@ -1015,6 +1196,12 @@ final class TodoStore {
         series = file.series ?? []
         deletedSeries = file.deletedSeries ?? []
         hiddenEvents = file.hiddenEvents ?? [:]
+        if let r = file.rewards { rewards = r }
+        // Points of the first version: a counted check-off becomes a counted streak day.
+        for i in items.indices where items[i].awardedPoints != nil {
+            items[i].streakCount = items[i].streakCount ?? series.first { $0.id == items[i].seriesID }?.streak ?? 1
+            items[i].awardedPoints = nil
+        }
         // Single attachment of older versions → list.
         for i in items.indices where items[i].attachment != nil {
             items[i].attachments = items[i].allAttachments + [items[i].attachment!]
@@ -1033,10 +1220,11 @@ final class TodoStore {
         #endif
         normalizeOrder()
         let file = StoreFile(items: items, lastImport: lastImport, knownExternalIDs: Array(knownExternalIDs), order: order, series: series,
-                             deletedSeries: deletedSeries, hiddenEvents: hiddenEvents)
+                             deletedSeries: deletedSeries, hiddenEvents: hiddenEvents, rewards: rewards)
         if let data = try? JSONEncoder().encode(file) {
             try? data.write(to: fileURL, options: .atomic)
         }
+        PhoneSync.soon(self)
     }
 
     /// Drops finished items older than a week and appointments from past days.

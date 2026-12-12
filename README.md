@@ -18,7 +18,11 @@ and one Apple note, and sits as a Liquid Glass widget on your desktop and in the
 
 ## What else it does
 
-- Dates, from–to times and repeats (daily, weekdays, weekly …)
+- Dates, from–to times and repeats (daily, weekdays, weekly …), changeable later for every task
+- 🔥 Streaks for daily habits: switch a daily task to *Als Streak zählen*, every check-off adds one,
+  and at 100 in a row you've earned the present you named. A reminder comes in the evening
+- 📱 On your iPhone: the list is mirrored into a "DayGlass" list in Reminders (app and widget).
+  Checking off works both ways, and reminders you add there become tasks
 - Details with notes, links and PDFs. Matching attachments are found automatically
 - ✨ hands a task to Claude, ✉️ drafts the reply in Mail. **Nothing is ever sent for you**
 - Colours, pins, drag to reorder; open tasks roll over to the next day
@@ -35,7 +39,8 @@ cd DayGlass
 ```
 
 That builds the app, puts it in `/Applications` and starts it. A setup window walks you through
-the rest: calendar, the iPhone note (it creates it for you), mail, Claude Code and WhatsApp. Every
+the rest: calendar, the iPhone note (it creates it for you), the Reminders list for your iPhone,
+mail, Claude Code and WhatsApp. Every
 step is optional, and no calendar, note, mail or chat is read before you switch it on. The interface is in German.
 
 Just curious? `./demo.sh` runs it with made-up tasks, without permissions.
@@ -44,6 +49,7 @@ Just curious? `./demo.sh` runs it with made-up tasks, without permissions.
 
 | For | Do this |
 |---|---|
+| iPhone | Sign in to iCloud on both devices; the list shows up in Reminders as "DayGlass" |
 | Notes | The note is called `TODO Integration`; sign in to iCloud to use it from your iPhone |
 | Mail | Your account has to be set up in Apple Mail, webmail alone is not enough |
 | Mail and WhatsApp tasks, drafts, attachments | Install [Claude Code](https://claude.com/claude-code) and sign in. Without it, only flagged mails are added |
@@ -62,6 +68,7 @@ It is not affiliated with WhatsApp, so use it at your own risk.
 ## Code
 
 SwiftUI and AppKit, no dependencies, one `swiftc` call. Importers are in `Importers.swift`,
-`NoteSync.swift` and `WhatsAppSync.swift`, the list is in `TodoPanelView.swift`.
+`NoteSync.swift` and `WhatsAppSync.swift`, the list is in `TodoPanelView.swift`, streaks in
+`Rewards.swift` and the iPhone mirror in `PhoneSync.swift`.
 
 MIT License

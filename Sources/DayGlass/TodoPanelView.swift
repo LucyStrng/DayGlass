@@ -110,6 +110,8 @@ struct TodoPanelView: View {
             statusText
             Spacer(minLength: 6)
 
+            PointsButton(store: store)
+
             Button { Task { await store.runImport() } } label: {
                 // Built-in symbol effect: spins only while importing and isn't restarted by
                 // other list updates (the old repeatForever rotation twitched on every refresh).
@@ -126,6 +128,20 @@ struct TodoPanelView: View {
 
             Menu {
                 Button("Einrichtung …") { SetupWindow.shared.show() }
+                Toggle("Auf dem iPhone zeigen (Erinnerungen)", isOn: Binding(
+                    get: { PhoneSync.enabled && PhoneSync.allowed },
+                    set: { on in
+                        if on {
+                            Task {
+                                let ok = await PhoneSync.enable(store)
+                                store.showInfo(ok ? "Liste „DayGlass“ in Erinnerungen angelegt"
+                                               : "Kein Zugriff auf Erinnerungen (Systemeinstellungen › Datenschutz)", failed: !ok)
+                            }
+                        } else {
+                            PhoneSync.enabled = false
+                        }
+                    }
+                ))
                 Toggle("Beim Login starten", isOn: Binding(
                     get: { store.launchAtLogin }, set: { store.launchAtLogin = $0 }
                 ))
@@ -496,7 +512,9 @@ private struct TodoRow: View {
         if store.drafting.contains(item.id) { return "Claude schreibt Entwurf …" }
         var base = subtitle ?? (item.allAttachments.first.map(Attachment.label) ?? item.source.label)
         if let s = store.repeatRule(of: item) {
-            base = subtitle.map { "↻ \(s.rule.hint(start: s.start)) · \($0)" } ?? "↻ \(s.rule.hint(start: s.start))"
+            let streak = store.countsForStreak(s) ? store.currentStreak(s) : 0
+            let hint = s.rule.hint(start: s.start) + (streak >= 2 ? " · 🔥 \(streak)" : "")
+            base = subtitle.map { "↻ \(hint) · \($0)" } ?? "↻ \(hint)"
         }
         return item.draftedAt != nil && !item.done ? "Entwurf in Mail · \(base)" : base
     }
@@ -594,6 +612,8 @@ private struct TaskDetail: View {
     @State private var editingTitle = false
     @State private var titleDraft = ""
     @FocusState private var titleFocused: Bool
+    @State private var showSchedule = false
+    @State private var schedule = Schedule()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -632,6 +652,9 @@ private struct TaskDetail: View {
             }
             .font(.system(size: 11.5))
             .foregroundStyle(.secondary)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: editSchedule)
+            .help("Klicken, um Tag, Uhrzeit und Wiederholung zu ändern")
 
             Divider()
 
@@ -699,6 +722,20 @@ private struct TaskDetail: View {
                         .buttonStyle(.glass)
                     }
                     Spacer()
+                    Button(action: editSchedule) {
+                        Image(systemName: "calendar.badge.clock")
+                            .symbolRenderingMode(.monochrome)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Tag, Uhrzeit und Wiederholung ändern")
+                    .popover(isPresented: $showSchedule, arrowEdge: .bottom) {
+                        SchedulePicker(schedule: $schedule, confirmTitle: "Sichern") {
+                            store.setSchedule(item.id, schedule)
+                            showSchedule = false
+                        }
+                    }
                     AttachButton(onAdd: { store.attach(item.id, $0) })
                     Button {
                         noteDraft = item.note ?? ""
@@ -735,6 +772,11 @@ private struct TaskDetail: View {
             return true
         }
         .onDisappear(perform: commitTitle)   // closing the popover keeps the new title
+    }
+
+    private func editSchedule() {
+        schedule = store.schedule(of: item)
+        showSchedule = true
     }
 
     /// Saves the edited title; an empty one leaves the old title in place.
@@ -1014,7 +1056,7 @@ struct AddTaskField: View {
     private func submit() {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if scheduled, let rule = schedule.rule {
-            store.addRecurring(text, rule: rule, start: schedule.date, time: schedule.startDate, until: schedule.endDate, attachments: attachments)
+            store.addRecurring(text, rule: rule, start: schedule.date, time: schedule.startDate, until: schedule.endDate, attachments: attachments, streak: schedule.streak)
         } else if scheduled {
             store.add(text, on: schedule.date, at: schedule.startDate, until: schedule.endDate, attachments: attachments)
         } else {

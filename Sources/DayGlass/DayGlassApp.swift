@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ) { _ in
             Task { @MainActor in TodoStore.shared.tick() }
         }
+        if Reminders.enabled { Reminders.requestPermission() }
         store.tick()
         if !Setup.isDone { SetupWindow.shared.show() }
     }
