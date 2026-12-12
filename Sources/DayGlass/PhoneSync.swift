@@ -12,6 +12,8 @@ enum PhoneSync {
     private static var pending: Task<Void, Never>?
     private static var observer: NSObjectProtocol?
 
+    static let iCloudHint = "Fürs iPhone: Erinnerungen in iCloud einschalten (Systemeinstellungen › Apple-Konto › iCloud)"
+
     static var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: "phoneSync") }
         set { UserDefaults.standard.set(newValue, forKey: "phoneSync") }
@@ -57,11 +59,11 @@ enum PhoneSync {
                 Task { @MainActor in soon(store) }
             }
         }
-        guard let list = list() else { return }
+        guard let list = list(store) else { return }
         let reminders = await fetch(list)
         var byID: [String: EKReminder] = [:]
         for r in reminders { byID[r.calendarItemIdentifier] = r }
-        var synced = self.synced
+        var synced = self.synced   // read after list(), which may start over
         var changed = false
 
         let shown = store.todayItems
@@ -138,19 +140,42 @@ enum PhoneSync {
         return changed
     }
 
-    /// The "DayGlass" list, created in iCloud (or wherever new reminders go) on first use.
-    private static func list() -> EKCalendar? {
-        if let id = UserDefaults.standard.string(forKey: "phoneListID"), let cal = ek.calendar(withIdentifier: id) {
-            return cal
+    /// iCloud's reminders account, if Reminders is switched on under iCloud on this Mac.
+    private static var iCloud: EKSource? {
+        ek.sources.first { $0.sourceType == .calDAV && $0.title.localizedCaseInsensitiveContains("icloud")
+            && !$0.calendars(for: .reminder).isEmpty }
+            ?? ek.sources.first { $0.sourceType == .calDAV && !$0.calendars(for: .reminder).isEmpty }
+    }
+
+    /// True when the list only lives on this Mac, so the iPhone can't see it.
+    static var onlyOnMac: Bool {
+        guard enabled, allowed else { return false }
+        return iCloud == nil
+    }
+
+    /// The "DayGlass" list, created in iCloud on first use (on this Mac only if iCloud is off).
+    /// A list made on this Mac moves to iCloud once Reminders is switched on there.
+    private static func list(_ store: TodoStore) -> EKCalendar? {
+        let cloud = iCloud
+        var found = UserDefaults.standard.string(forKey: "phoneListID").flatMap { ek.calendar(withIdentifier: $0) }
+        if found == nil {
+            let named = ek.calendars(for: .reminder).filter { $0.title == listName }
+            found = named.first { $0.source.sourceType == .calDAV } ?? named.first
         }
-        if let cal = ek.calendars(for: .reminder).first(where: { $0.title == listName }) {
+        if let cal = found, cal.source.sourceType == .local, cloud != nil {
+            // Only the mirror lives in it: drop it and fill a new list in iCloud.
+            try? ek.removeCalendar(cal, commit: true)
+            store.unlinkReminders()
+            synced = [:]
+            found = nil
+        }
+        if let cal = found {
             UserDefaults.standard.set(cal.calendarIdentifier, forKey: "phoneListID")
             return cal
         }
         let cal = EKCalendar(for: .reminder, eventStore: ek)
         cal.title = listName
-        cal.source = ek.defaultCalendarForNewReminders()?.source
-            ?? ek.sources.first { $0.sourceType == .calDAV } ?? ek.sources.first { $0.sourceType == .local }
+        cal.source = cloud ?? ek.defaultCalendarForNewReminders()?.source ?? ek.sources.first { $0.sourceType == .local }
         guard cal.source != nil, (try? ek.saveCalendar(cal, commit: true)) != nil else { return nil }
         UserDefaults.standard.set(cal.calendarIdentifier, forKey: "phoneListID")
         return cal

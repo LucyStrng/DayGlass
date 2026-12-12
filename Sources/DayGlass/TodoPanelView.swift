@@ -134,8 +134,9 @@ struct TodoPanelView: View {
                         if on {
                             Task {
                                 let ok = await PhoneSync.enable(store)
-                                store.showInfo(ok ? "Liste „DayGlass“ in Erinnerungen angelegt"
-                                               : "Kein Zugriff auf Erinnerungen (Systemeinstellungen › Datenschutz)", failed: !ok)
+                                store.showInfo(!ok ? "Kein Zugriff auf Erinnerungen (Systemeinstellungen › Datenschutz)"
+                                               : PhoneSync.onlyOnMac ? PhoneSync.iCloudHint
+                                               : "Liste „DayGlass“ in Erinnerungen angelegt", failed: !ok || PhoneSync.onlyOnMac)
                             }
                         } else {
                             PhoneSync.enabled = false

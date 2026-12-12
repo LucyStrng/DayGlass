@@ -208,6 +208,12 @@ final class TodoStore {
         save()
     }
 
+    /// Forgets all mirrored reminders, so they are made again in a new list.
+    func unlinkReminders() {
+        for i in items.indices where items[i].reminderID != nil { items[i].reminderID = nil }
+        save()
+    }
+
     /// A reminder added on the iPhone to the "DayGlass" list.
     func addFromPhone(_ title: String, reminderID: String) {
         var item = TodoItem(title: title, source: .manual, day: today)
