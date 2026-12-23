@@ -25,6 +25,52 @@ struct AgendaEntry: Identifiable {
     var color: Color
     /// The task on the list, if this is one (opens its details).
     var itemID: UUID?
+    /// Comes back every day, so it says nothing about which days are fuller than others.
+    var everyDay = false
+
+    /// Open tasks and appointments with a time. Daily habits and all-day entries
+    /// (holidays, birthdays) don't make a day busier.
+    var countsAsLoad: Bool { !done && !everyDay && !(kind == .event && time == nil) }
+}
+
+/// How full a day is, from green (free) to red (packed).
+enum DayLoad {
+    case free, light, medium, busy, packed
+
+    init(count: Int) {
+        switch count {
+        case ...0: self = .free
+        case 1...2: self = .light
+        case 3...4: self = .medium
+        case 5...6: self = .busy
+        default: self = .packed
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .free: Color(red: 0.25, green: 0.78, blue: 0.50)
+        case .light: Color(red: 0.62, green: 0.80, blue: 0.32)
+        case .medium: Color(red: 0.96, green: 0.78, blue: 0.24)
+        case .busy: Color(red: 0.97, green: 0.56, blue: 0.22)
+        case .packed: Color(red: 0.93, green: 0.31, blue: 0.33)
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .free: "Frei"
+        case .light: "Wenig"
+        case .medium: "Mittel"
+        case .busy: "Viel"
+        case .packed: "Voll"
+        }
+    }
+}
+
+extension [AgendaEntry] {
+    var loadCount: Int { count(where: \.countsAsLoad) }
+    var load: DayLoad { DayLoad(count: loadCount) }
 }
 
 extension TodoStore {
@@ -37,6 +83,7 @@ extension TodoStore {
 
         // Tasks: today's list as it stands, other days by their planned day.
         let todays = Set(todayItems.map(\.id))
+        let daily = Set(allSeries.filter { $0.rule == .daily }.map(\.id))
         for item in items {
             let day = todays.contains(item.id) ? today : effectiveDay(item)
             guard day >= start, day < end else { continue }
@@ -45,7 +92,8 @@ extension TodoStore {
             let color = item.color.map { Color(red: $0.rgb.0, green: $0.rgb.1, blue: $0.rgb.2) }
             add(AgendaEntry(id: item.id.uuidString, title: item.title, time: item.isAllDay ? nil : item.time,
                             endTime: item.endTime, kind: item.source == .calendar ? .event : .task, done: item.done,
-                            color: color ?? (item.source == .calendar ? .orange : accent), itemID: item.id), day)
+                            color: color ?? (item.source == .calendar ? .orange : accent), itemID: item.id,
+                            everyDay: item.seriesID.map(daily.contains) ?? false), day)
         }
 
         // Repeating tasks on the days still to come.
@@ -56,7 +104,8 @@ extension TodoStore {
                 let time = s.hour.flatMap { cal.date(bySettingHour: $0, minute: s.minute ?? 0, second: 0, of: day) }
                 let color = s.color.map { Color(red: $0.rgb.0, green: $0.rgb.1, blue: $0.rgb.2) }
                 add(AgendaEntry(id: "\(s.id)-\(day.timeIntervalSince1970)", title: s.title, time: time,
-                                kind: .habit, color: color ?? accent.opacity(0.6)), day)
+                                kind: .habit, color: color ?? accent.opacity(0.6),
+                                everyDay: s.rule == .daily), day)
             }
             day = cal.date(byAdding: .day, value: 1, to: day)!
         }
@@ -142,21 +191,37 @@ struct WeekView: View {
         VStack(spacing: 10) {
             NavBar(title: title, onBack: { move(-1) }, onForward: { move(1) },
                    onToday: weekStart == store.today ? nil : { withAnimation(.snappy) { weekStart = store.today } })
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(0..<7, id: \.self) { offset in
-                        let day = weekCal.date(byAdding: .day, value: offset, to: weekStart)!
-                        DaySection(day: day, isToday: day == store.today, entries: agenda[day] ?? [], store: store)
+            ScrollViewReader { scroll in
+                VStack(spacing: 10) {
+                    HStack(spacing: 4) {
+                        ForEach(days, id: \.self) { day in
+                            LoadTile(day: day, isToday: day == store.today, isPast: day < store.today,
+                                     entries: agenda[day] ?? []) {
+                                withAnimation(.snappy) { scroll.scrollTo(day, anchor: .top) }
+                            }
+                        }
                     }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(days, id: \.self) { day in
+                                DaySection(day: day, isToday: day == store.today, entries: agenda[day] ?? [], store: store)
+                                    .id(day)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    .scrollIndicators(.never)
                 }
-                .padding(.vertical, 2)
             }
-            .scrollIndicators(.never)
         }
         .frame(maxHeight: .infinity)
         .onAppear(perform: reload)
         .onChange(of: weekStart) { reload() }
         .onChange(of: store.items) { reload() }
+    }
+
+    private var days: [Date] {
+        (0..<7).map { weekCal.date(byAdding: .day, value: $0, to: weekStart)! }
     }
 
     private var title: String {
@@ -208,7 +273,7 @@ struct MonthView: View {
                     .frame(height: 14)
             }
             ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
-                if let day { cell(day) } else { Color.clear.frame(height: 38) }
+                if let day { cell(day) } else { Color.clear.frame(height: 34) }
             }
         }
     }
@@ -218,7 +283,7 @@ struct MonthView: View {
         let isSelected = day == selected
         let isToday = day == store.today
         return Button { withAnimation(.snappy) { selected = day } } label: {
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 Text("\(weekCal.component(.day, from: day))")
                     .font(.system(size: 12.5, weight: isSelected || isToday ? .bold : .medium, design: .rounded))
                     .foregroundStyle(isSelected ? AnyShapeStyle(.white) : day < store.today ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.primary))
@@ -234,10 +299,18 @@ struct MonthView: View {
                 }
                 .frame(height: 4)
             }
-            .frame(maxWidth: .infinity, minHeight: 38)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background {
+                if day >= store.today {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(entries.load.color.opacity(0.32))
+                        .padding(.horizontal, 1.5)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(day >= store.today ? "\(entries.load.label): \(entries.loadCount) offen" : "")
     }
 
     private var cells: [Date?] {
@@ -291,6 +364,38 @@ private struct NavBar: View {
     }
 }
 
+/// One day of the week at a glance, tinted by how full it is. A click scrolls to the day.
+private struct LoadTile: View {
+    let day: Date
+    let isToday: Bool
+    let isPast: Bool
+    let entries: [AgendaEntry]
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 1) {
+                Text(day.formatted(.dateTime.weekday(.short).locale(de)))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+                Text("\(weekCal.component(.day, from: day))")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundStyle(isPast ? .tertiary : .primary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 5)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+                shape.fill(isPast ? Color.primary.opacity(0.05) : entries.load.color.opacity(0.32))
+                if isToday { shape.strokeBorder(Palette.accent, lineWidth: 1.5) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(isPast ? "" : "\(entries.load.label): \(entries.loadCount) offen")
+    }
+}
+
 private struct DaySection: View {
     let day: Date
     let isToday: Bool
@@ -310,6 +415,18 @@ private struct DaySection: View {
                     Text("HEUTE").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(0.6)
                         .padding(.horizontal, 5).padding(.vertical, 1.5)
                         .background(Capsule().fill(Palette.accentSolid.opacity(0.25)))
+                }
+                Spacer(minLength: 4)
+                if day >= store.today {
+                    let count = entries.loadCount
+                    HStack(spacing: 4) {
+                        Circle().fill(entries.load.color).frame(width: 6, height: 6)
+                        Text(count == 0 ? entries.load.label : "\(entries.load.label) · \(count)")
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                    }
+                    .padding(.horizontal, 7).padding(.vertical, 2.5)
+                    .background(Capsule().fill(entries.load.color.opacity(0.22)))
+                    .help("Offene Aufgaben und Termine, ohne tägliche Gewohnheiten")
                 }
             }
             .padding(.leading, 4)

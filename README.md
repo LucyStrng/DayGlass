@@ -19,7 +19,8 @@ and one Apple note, and sits as a Liquid Glass widget on your desktop and in the
 ## What else it does
 
 - Dates, from–to times and repeats (daily, weekdays, weekly …), changeable later for every task
-- Day, week and month view: what is planned, habits still to come and your appointments
+- Day, week and month view: what is planned, habits still to come and your appointments.
+  Each day is tinted from green (free) to red (packed) by its open tasks and appointments
 - 🔥 Streaks for daily habits: switch a daily task to *Als Streak zählen*, every check-off adds one,
   and at 100 in a row you've earned the present you named. A reminder comes in the evening
 - 📱 On your iPhone: the list is mirrored into a "DayGlass" list in Reminders (app and widget).
